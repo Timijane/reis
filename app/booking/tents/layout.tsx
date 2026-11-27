@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import CustomerGate from '@/components/customer/CustomerGate';
 
-export default function CustomerProtectedLayout({
+export default function TentsLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  return <CustomerGate>{children}</CustomerGate>;
+  return <>{children}</>;
 }
