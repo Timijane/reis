@@ -30,7 +30,15 @@ type PortfolioImage = {
   height?: number;
 };
 
+type PriceMode = "exact" | "range" | "on_request";
+
 type PortfolioProject = {
+  priceMode?: PriceMode;
+  priceAmount?: number | null;
+  priceMin?: number | null;
+  priceMax?: number | null;
+  showPrice?: boolean;
+  currency?: "GBP";
   id: string;
   title: string;
   description: string;
@@ -84,6 +92,11 @@ const EMPTY_FORM = {
   description: "",
   category: "Event Styling",
   status: "draft" as "draft" | "published",
+  priceMode: "on_request" as PriceMode,
+  priceAmount: "",
+  priceMin: "",
+  priceMax: "",
+  showPrice: false,
 };
 
 function formatBytes(bytes: number) {
@@ -106,6 +119,30 @@ function formatDate(value: string | null) {
     month: "short",
     year: "numeric",
   });
+}
+
+function formatPortfolioPrice(project: PortfolioProject) {
+  if (project.showPrice !== true) return "";
+
+  const money = (amount: number) =>
+    new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency: "GBP",
+      maximumFractionDigits: 0,
+    }).format(amount);
+
+  if (project.priceMode === "exact" &&
+      typeof project.priceAmount === "number") {
+    return money(project.priceAmount);
+  }
+
+  if (project.priceMode === "range" &&
+      typeof project.priceMin === "number" &&
+      typeof project.priceMax === "number") {
+    return `${money(project.priceMin)} – ${money(project.priceMax)}`;
+  }
+
+  return "Price on request";
 }
 
 function loadCloudinary(): Promise<void> {
@@ -232,6 +269,11 @@ export default function ServicesPortfolioPage() {
       description: project.description,
       category: project.category,
       status: project.status,
+      priceMode: project.priceMode || "on_request",
+      priceAmount: project.priceAmount != null ? String(project.priceAmount) : "",
+      priceMin: project.priceMin != null ? String(project.priceMin) : "",
+      priceMax: project.priceMax != null ? String(project.priceMax) : "",
+      showPrice: project.showPrice === true,
     });
     setImages(project.images);
     setMessage("");
@@ -377,6 +419,34 @@ export default function ServicesPortfolioPage() {
       return;
     }
 
+    let priceAmount: number | null = null;
+    let priceMin: number | null = null;
+    let priceMax: number | null = null;
+
+    if (form.priceMode === "exact") {
+      priceAmount = Number(form.priceAmount);
+
+      if (!Number.isFinite(priceAmount) || priceAmount <= 0 || priceAmount > 10000000) {
+        setError("Enter a valid exact price greater than £0 and not exceeding £10,000,000.");
+        return;
+      }
+    } else if (form.priceMode === "range") {
+      priceMin = Number(form.priceMin);
+      priceMax = Number(form.priceMax);
+
+      if (
+        !Number.isFinite(priceMin) ||
+        !Number.isFinite(priceMax) ||
+        priceMin <= 0 ||
+        priceMin > 10000000 ||
+        priceMax < priceMin ||
+        priceMax > 10000000
+      ) {
+        setError("Enter a valid price range. The maximum must be at least the minimum and no more than £10,000,000.");
+        return;
+      }
+    }
+
     setSaving(true);
     setError("");
     setMessage("");
@@ -396,6 +466,12 @@ export default function ServicesPortfolioPage() {
           category: form.category,
           images,
           status: form.status,
+          priceMode: form.priceMode,
+          priceAmount,
+          priceMin,
+          priceMax,
+          showPrice: form.showPrice,
+          currency: "GBP",
         }),
       });
 
@@ -617,6 +693,11 @@ export default function ServicesPortfolioPage() {
                   <p className="portfolio-card-category">{project.category}</p>
                   <h3>{project.title}</h3>
                   <p className="portfolio-card-description">{project.description}</p>
+                  {project.showPrice === true && (
+                    <p className="portfolio-card-date">
+                      {formatPortfolioPrice(project)}
+                    </p>
+                  )}
                   <p className="portfolio-card-date">
                     Updated {formatDate(project.updatedAt)}
                   </p>
@@ -766,6 +847,131 @@ export default function ServicesPortfolioPage() {
                   </select>
                 </label>
               </div>
+
+              <section
+                aria-label="Portfolio pricing"
+                style={{
+                  border: "1px solid #dedbd2",
+                  borderRadius: "12px",
+                  padding: "18px",
+                  margin: "8px 0 22px",
+                  display: "grid",
+                  gap: "14px",
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: 0 }}>Portfolio pricing</h3>
+                  <p style={{ margin: "5px 0 0", fontSize: "13px" }}>
+                    Set the historical price information clients may see.
+                  </p>
+                </div>
+
+                <label className="portfolio-field">
+                  <span>Pricing method</span>
+                  <select
+                    value={form.priceMode}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        priceMode: event.target.value as PriceMode,
+                      }))
+                    }
+                  >
+                    <option value="on_request">Price on request</option>
+                    <option value="exact">Exact price</option>
+                    <option value="range">Price range</option>
+                  </select>
+                </label>
+
+                {form.priceMode === "exact" && (
+                  <label className="portfolio-field">
+                    <span>Exact price (£)</span>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max="10000000"
+                      step="0.01"
+                      required
+                      value={form.priceAmount}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          priceAmount: event.target.value,
+                        }))
+                      }
+                      placeholder="e.g. 2500"
+                    />
+                  </label>
+                )}
+
+                {form.priceMode === "range" && (
+                  <div className="portfolio-form-row">
+                    <label className="portfolio-field">
+                      <span>Minimum price (£)</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="10000000"
+                        step="0.01"
+                        required
+                        value={form.priceMin}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            priceMin: event.target.value,
+                          }))
+                        }
+                        placeholder="e.g. 1500"
+                      />
+                    </label>
+
+                    <label className="portfolio-field">
+                      <span>Maximum price (£)</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="10000000"
+                        step="0.01"
+                        required
+                        value={form.priceMax}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            priceMax: event.target.value,
+                          }))
+                        }
+                        placeholder="e.g. 3500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.showPrice}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        showPrice: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Display pricing publicly</span>
+                </label>
+
+                <p style={{ margin: 0, fontSize: "12px", lineHeight: 1.6 }}>
+                  These are historical portfolio prices for reference, not guaranteed
+                  quotations for new bookings. Final prices depend on the client's requirements.
+                </p>
+              </section>
 
               <div className="portfolio-images-heading">
                 <div>

@@ -12,13 +12,12 @@ const MIN_IMAGES = 2;
 const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
 const MAX_DESCRIPTION_CHARACTERS = 20000;
 const MAX_DESCRIPTION_WORDS = 2000;
-
-function countDescriptionWords(value: string): number {
-  const trimmed = value.trim();
-  return trimmed ? trimmed.split(/\s+/).length : 0;
-}
+const MAX_PRICE = 10_000_000;
 
 const ALLOWED_FORMATS = new Set(["jpg", "jpeg", "png", "webp"]);
+
+type PortfolioStatus = "draft" | "published";
+type PriceMode = "exact" | "range" | "on_request";
 
 type PortfolioImage = {
   url: string;
@@ -29,7 +28,19 @@ type PortfolioImage = {
   height?: number;
 };
 
-type PortfolioStatus = "draft" | "published";
+type PortfolioPricing = {
+  priceMode: PriceMode;
+  priceAmount: number | null;
+  priceMin: number | null;
+  priceMax: number | null;
+  showPrice: boolean;
+  currency: "GBP";
+};
+
+function countDescriptionWords(value: string): number {
+  const trimmed = value.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
 
 function errorResponse(error: unknown) {
   if (error instanceof Error && error.message === "UNAUTHORIZED") {
@@ -65,16 +76,23 @@ function validateImages(value: unknown): PortfolioImage[] | null {
     if (!item || typeof item !== "object") return null;
 
     const image = item as Record<string, unknown>;
-    const url = typeof image.url === "string" ? image.url.trim() : "";
+
+    const url =
+      typeof image.url === "string" ? image.url.trim() : "";
+
     const publicId =
       typeof image.publicId === "string" ? image.publicId.trim() : "";
+
     const format =
       typeof image.format === "string"
         ? image.format.trim().toLowerCase()
         : "";
+
     const bytes = image.bytes;
 
-    if (!url || !publicId || !ALLOWED_FORMATS.has(format)) return null;
+    if (!url || !publicId || !ALLOWED_FORMATS.has(format)) {
+      return null;
+    }
 
     try {
       const parsed = new URL(url);
@@ -141,12 +159,101 @@ function validateText(
 
   const text = value.trim();
 
-  if ((required && !text) || text.length > maximum) return null;
+  if ((required && !text) || text.length > maximum) {
+    return null;
+  }
 
   return text;
 }
 
-function serializeDocument(id: string, data: Record<string, any>) {
+function isValidPrice(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= MAX_PRICE
+  );
+}
+
+function validatePricing(
+  value: Record<string, unknown>
+): PortfolioPricing | null {
+  const priceMode = value.priceMode;
+  const showPrice = value.showPrice;
+
+  if (
+    priceMode !== "exact" &&
+    priceMode !== "range" &&
+    priceMode !== "on_request"
+  ) {
+    return null;
+  }
+
+  if (typeof showPrice !== "boolean") {
+    return null;
+  }
+
+  if (priceMode === "on_request") {
+    return {
+      priceMode,
+      priceAmount: null,
+      priceMin: null,
+      priceMax: null,
+      showPrice,
+      currency: "GBP",
+    };
+  }
+
+  if (priceMode === "exact") {
+    if (!isValidPrice(value.priceAmount)) {
+      return null;
+    }
+
+    return {
+      priceMode,
+      priceAmount: value.priceAmount,
+      priceMin: null,
+      priceMax: null,
+      showPrice,
+      currency: "GBP",
+    };
+  }
+
+  if (
+    !isValidPrice(value.priceMin) ||
+    !isValidPrice(value.priceMax) ||
+    value.priceMax < value.priceMin
+  ) {
+    return null;
+  }
+
+  return {
+    priceMode,
+    priceAmount: null,
+    priceMin: value.priceMin,
+    priceMax: value.priceMax,
+    showPrice,
+    currency: "GBP",
+  };
+}
+
+function getExistingPricing(
+  data: Record<string, any>
+): PortfolioPricing {
+  return {
+    priceMode: data.priceMode ?? "on_request",
+    priceAmount: data.priceAmount ?? null,
+    priceMin: data.priceMin ?? null,
+    priceMax: data.priceMax ?? null,
+    showPrice: data.showPrice === true,
+    currency: "GBP",
+  };
+}
+
+function serializeDocument(
+  id: string,
+  data: Record<string, any>
+) {
   return {
     id,
     title: data.title ?? "",
@@ -154,9 +261,17 @@ function serializeDocument(id: string, data: Record<string, any>) {
     category: data.category ?? "",
     images: Array.isArray(data.images) ? data.images : [],
     status: data.status ?? "draft",
-    createdAt: data.createdAt?.toDate?.()?.toISOString?.() ?? null,
-    updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() ?? null,
-    publishedAt: data.publishedAt?.toDate?.()?.toISOString?.() ?? null,
+
+    ...getExistingPricing(data),
+
+    createdAt:
+      data.createdAt?.toDate?.()?.toISOString?.() ?? null,
+
+    updatedAt:
+      data.updatedAt?.toDate?.()?.toISOString?.() ?? null,
+
+    publishedAt:
+      data.publishedAt?.toDate?.()?.toISOString?.() ?? null,
   };
 }
 
@@ -186,7 +301,13 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     const title = validateText(body.title, 120, true);
-    const description = validateText(body.description, MAX_DESCRIPTION_CHARACTERS, true);
+
+    const description = validateText(
+      body.description,
+      MAX_DESCRIPTION_CHARACTERS,
+      true
+    );
+
     const category = validateText(body.category, 100, true);
     const images = validateImages(body.images);
 
@@ -209,6 +330,25 @@ export async function POST(request: Request) {
     const status: PortfolioStatus =
       body.status === "published" ? "published" : "draft";
 
+    // Backward-compatible defaults for the existing admin form.
+    const pricing = validatePricing({
+      priceMode: body.priceMode ?? "on_request",
+      priceAmount: body.priceAmount ?? null,
+      priceMin: body.priceMin ?? null,
+      priceMax: body.priceMax ?? null,
+      showPrice: body.showPrice ?? false,
+    });
+
+    if (!pricing) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid pricing information. Provide a valid price or price range.",
+        },
+        { status: 400 }
+      );
+    }
+
     const now = FieldValue.serverTimestamp();
 
     const record = {
@@ -217,6 +357,9 @@ export async function POST(request: Request) {
       category,
       images,
       status,
+
+      ...pricing,
+
       createdBy: admin.uid,
       createdAt: now,
       updatedAt: now,
@@ -237,6 +380,7 @@ export async function POST(request: Request) {
           category,
           images,
           status,
+          ...pricing,
         },
       },
       { status: 201 }
@@ -256,9 +400,11 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     await requireAdmin(request);
+
     const body = await request.json();
 
-    const id = typeof body.id === "string" ? body.id.trim() : "";
+    const id =
+      typeof body.id === "string" ? body.id.trim() : "";
 
     if (!id || id.length > 150 || id.includes("/")) {
       return NextResponse.json(
@@ -267,7 +413,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const reference = getAdminDb().collection(COLLECTION).doc(id);
+    const reference = getAdminDb()
+      .collection(COLLECTION)
+      .doc(id);
+
     const existing = await reference.get();
 
     if (!existing.exists) {
@@ -276,6 +425,8 @@ export async function PATCH(request: Request) {
         { status: 404 }
       );
     }
+
+    const existingData = existing.data() ?? {};
 
     const updates: Record<string, unknown> = {
       updatedAt: FieldValue.serverTimestamp(),
@@ -286,7 +437,10 @@ export async function PATCH(request: Request) {
 
       if (!title) {
         return NextResponse.json(
-          { error: "A valid title is required (maximum 120 characters)." },
+          {
+            error:
+              "A valid title is required (maximum 120 characters).",
+          },
           { status: 400 }
         );
       }
@@ -295,9 +449,16 @@ export async function PATCH(request: Request) {
     }
 
     if ("description" in body) {
-      const description = validateText(body.description, MAX_DESCRIPTION_CHARACTERS, true);
+      const description = validateText(
+        body.description,
+        MAX_DESCRIPTION_CHARACTERS,
+        true
+      );
 
-      if (!description || countDescriptionWords(description) > MAX_DESCRIPTION_WORDS) {
+      if (
+        !description ||
+        countDescriptionWords(description) > MAX_DESCRIPTION_WORDS
+      ) {
         return NextResponse.json(
           {
             error: !description
@@ -341,7 +502,10 @@ export async function PATCH(request: Request) {
     }
 
     if ("status" in body) {
-      if (body.status !== "draft" && body.status !== "published") {
+      if (
+        body.status !== "draft" &&
+        body.status !== "published"
+      ) {
         return NextResponse.json(
           { error: "Status must be draft or published." },
           { status: 400 }
@@ -349,11 +513,56 @@ export async function PATCH(request: Request) {
       }
 
       updates.status = body.status;
+
       updates.publishedAt =
         body.status === "published"
           ? FieldValue.serverTimestamp()
           : null;
     }
+
+    // Merge incoming pricing fields with existing Firestore values.
+    // This allows partial updates without accidentally resetting pricing.
+    const pricingInput = {
+      priceMode:
+        "priceMode" in body
+          ? body.priceMode
+          : existingData.priceMode ?? "on_request",
+
+      priceAmount:
+        "priceAmount" in body
+          ? body.priceAmount
+          : existingData.priceAmount ?? null,
+
+      priceMin:
+        "priceMin" in body
+          ? body.priceMin
+          : existingData.priceMin ?? null,
+
+      priceMax:
+        "priceMax" in body
+          ? body.priceMax
+          : existingData.priceMax ?? null,
+
+      showPrice:
+        "showPrice" in body
+          ? body.showPrice
+          : existingData.showPrice ?? false,
+    };
+
+    const pricing = validatePricing(pricingInput);
+
+    if (!pricing) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid pricing information. Exact prices and range values must be positive amounts, and the maximum must not be less than the minimum.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Persist normalized pricing values.
+    Object.assign(updates, pricing);
 
     await reference.update(updates);
 
@@ -378,7 +587,9 @@ export async function DELETE(request: Request) {
     await requireAdmin(request);
 
     const body = await request.json();
-    const id = typeof body.id === "string" ? body.id.trim() : "";
+
+    const id =
+      typeof body.id === "string" ? body.id.trim() : "";
 
     if (!id || id.length > 150 || id.includes("/")) {
       return NextResponse.json(
@@ -387,7 +598,10 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const reference = getAdminDb().collection(COLLECTION).doc(id);
+    const reference = getAdminDb()
+      .collection(COLLECTION)
+      .doc(id);
+
     const existing = await reference.get();
 
     if (!existing.exists) {

@@ -13,8 +13,55 @@ type PortfolioProject = {
   id: string;
   title: string;
   description: string;
+  showPrice?: boolean;
+  priceMode?: "exact" | "range" | "on_request";
+  priceAmount?: number;
+  priceMin?: number;
+  priceMax?: number;
+  currency?: "GBP";
   images: { url: string; format?: string; width?: number; height?: number }[];
 };
+
+function formatPortfolioPrice(project: PortfolioProject): string | null {
+  if (project.showPrice !== true) return null;
+
+  const formatGBP = (amount: number) =>
+    new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency: "GBP",
+      maximumFractionDigits: 2,
+    }).format(amount);
+
+  if (
+    project.priceMode === "exact" &&
+    typeof project.priceAmount === "number" &&
+    Number.isFinite(project.priceAmount) &&
+    project.priceAmount > 0 &&
+    project.priceAmount <= 10_000_000
+  ) {
+    return formatGBP(project.priceAmount);
+  }
+
+  if (
+    project.priceMode === "range" &&
+    typeof project.priceMin === "number" &&
+    Number.isFinite(project.priceMin) &&
+    project.priceMin > 0 &&
+    project.priceMin <= 10_000_000 &&
+    typeof project.priceMax === "number" &&
+    Number.isFinite(project.priceMax) &&
+    project.priceMax >= project.priceMin &&
+    project.priceMax <= 10_000_000
+  ) {
+    return `${formatGBP(project.priceMin)} – ${formatGBP(project.priceMax)}`;
+  }
+
+  if (project.priceMode === "on_request") {
+    return "Price on request";
+  }
+
+  return null;
+}
 
 type UploadResult = {
   venuePhotos: string[];
@@ -67,6 +114,11 @@ export default function Styling() {
   const [projects, setProjects] = useState<PortfolioProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+
+  const selectedProject = projects.find(
+    (project) => project.id === selectedProjectId
+  ) ?? null;
 
   useEffect(() => {
     let active = true;
@@ -109,6 +161,20 @@ export default function Styling() {
     };
   }, []);
 
+  function requestProject(project: PortfolioProject) {
+    setSelectedProjectId(project.id);
+    setHireFormOpen(true);
+    setError("");
+    setSent("");
+
+    window.setTimeout(() => {
+      document.getElementById("reis-hire-form")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 100);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -141,6 +207,7 @@ export default function Styling() {
         ]);
 
       const payload = {
+        portfolioProjectId: selectedProject?.id ?? null,
         name: values.get("name"),
         email: values.get("email"),
         phone: values.get("phone"),
@@ -180,6 +247,7 @@ export default function Styling() {
 
       setSent(result.reference);
       form.reset();
+      setSelectedProjectId("");
     } catch (err) {
       setHireFormOpen(true);
       setError(
@@ -240,6 +308,29 @@ export default function Styling() {
 
         {!sent && hireFormOpen && (
           <form id="reis-hire-form" className="form reis-hire-form" onSubmit={submit}>
+            {selectedProject && (
+              <div className="notice" style={{ marginBottom: 20 }}>
+                <strong>Decoration project selected</strong>
+                <p>{selectedProject.title}</p>
+                {formatPortfolioPrice(selectedProject) && (
+                  <p>
+                    Historical portfolio price:{" "}
+                    {formatPortfolioPrice(selectedProject)}
+                  </p>
+                )}
+                <p>
+                  We will use this project as inspiration for your request.
+                  Your final quotation will depend on your requirements.
+                </p>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setSelectedProjectId("")}
+                >
+                  Remove selected project
+                </button>
+              </div>
+            )}
             <div className="two">
               <div className="field">
                 <label htmlFor="name">Full name</label>
@@ -354,6 +445,13 @@ export default function Styling() {
               <div className="eyebrow">SELECTED CELEBRATIONS</div>
               <h2 id="reis-projects-title">A little of what we create.</h2>
               <p>Considered details, beautiful settings and memorable occasions.</p>
+              {projects.some((project) => formatPortfolioPrice(project) !== null) && (
+                <p className="reis-projects-price-note">
+                  Prices displayed are historical portfolio examples for reference
+                  only. They are not guaranteed quotes for new bookings. Your final
+                  quotation will depend on your event requirements.
+                </p>
+              )}
             </div>
           </div>
 
@@ -396,6 +494,19 @@ export default function Styling() {
                 <div className="reis-project-copy">
                   <h3>{project.title}</h3>
                   <p>{project.description}</p>
+                  {formatPortfolioPrice(project) && (
+                    <p className="reis-project-price">
+                      <span>Portfolio price</span>
+                      <strong>{formatPortfolioPrice(project)}</strong>
+                    </p>
+                  )}
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => requestProject(project)}
+                  >
+                    Request This Decoration
+                  </button>
                 </div>
               </article>
             ))}
