@@ -1,6 +1,16 @@
 import Link from 'next/link';
 import ProductCard from '@/components/ProductCard';
 import { getActiveRentals } from '@/lib/cms/rentals';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/booking/rentals",
+  },
+  title: "Event Rental Collection | REIS Event Services",
+  description:
+    "Browse event rental items from REIS Event Services. Find the furniture, equipment and accessories you need for your occasion.",
+};
 
 export const dynamic = 'force-dynamic';
 

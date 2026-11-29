@@ -1,4 +1,14 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/shop",
+  },
+  title: "Event Rentals, Marquees & Styling | REIS Event Services",
+  description:
+    "Explore event rentals, marquee and tent hire, and professional event styling with REIS Event Services. We style your event, You create memories!",
+};
 
 const shoppingPaths = [
   {

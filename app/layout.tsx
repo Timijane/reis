@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { getSiteUrl } from "@/lib/site-url";
 import Script from "next/script";
 import InstallPrompt from "@/components/InstallPrompt";
 import CmsBranding from "@/components/CmsBranding";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Reis Invent Service | Event Rentals & Styling",
+  metadataBase: new URL(getSiteUrl()),
+  alternates: {
+    canonical: "/",
+  },
+  title: "REIS Event Services | Event Rentals & Styling",
   description:
     "We style your event, You create memories! Premium event rentals and styling.",
   applicationName: "REIS Event Services",

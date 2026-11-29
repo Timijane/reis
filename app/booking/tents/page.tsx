@@ -1,6 +1,16 @@
 import Link from 'next/link';
 import ProductCard from '@/components/ProductCard';
 import { getActiveTents } from '@/lib/cms/rentals';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/booking/tents",
+  },
+  title: "Marquee & Tent Hire | REIS Event Services",
+  description:
+    "Explore marquee and tent hire from REIS Event Services. Choose a tent for your event and arrange the site details for installation.",
+};
 
 export const dynamic = 'force-dynamic';
 
