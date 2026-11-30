@@ -33,10 +33,10 @@ const gbp = (amount: number) =>
     currency: 'GBP',
   }).format(amount);
 
-export default function RentalDetailPage({
-  params,
+export default function RentalDetailClient({
+  slug,
 }: {
-  params: Promise<{ slug: string }>;
+  slug: string;
 }) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,8 +48,8 @@ export default function RentalDetailPage({
   useEffect(() => {
     let mounted = true;
 
-    params
-      .then(async ({ slug }) => {
+    async function loadRental() {
+      try {
         const rental = await getRentalBySlug(slug);
 
         if (mounted) {
@@ -59,9 +59,9 @@ export default function RentalDetailPage({
             setQuantity(rental.minimumQuantity);
           }
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         console.error("[REIS rental detail] Failed to load product:", error);
+
         if (mounted) {
           setProduct(null);
           setMessage(
@@ -70,15 +70,19 @@ export default function RentalDetailPage({
               : "An unknown error occurred while loading this rental."
           );
         }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadRental();
 
     return () => {
       mounted = false;
     };
-  }, [params]);
+  }, [slug]);
 
   if (loading) {
     return (

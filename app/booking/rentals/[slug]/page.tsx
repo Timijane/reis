@@ -10,7 +10,6 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-
   const product = await getProductForMetadata(slug, "rental");
 
   if (!product) {
@@ -26,15 +25,16 @@ export async function generateMetadata({
 
   return {
     title: `${product.name} | Event Rentals | REIS Event Services`,
-    alternates: {
-      canonical: `/booking/rentals/${slug}`,
-    },
     description:
       product.description?.trim() ||
       `Explore ${product.name} from REIS Event Services and enquire about availability for your event.`,
+    alternates: {
+      canonical: `/booking/rentals/${slug}`,
+    },
   };
 }
 
-export default function RentalDetailPage({ params }: PageProps) {
-  return <RentalDetailClient params={params} />;
+export default async function RentalDetailPage({ params }: PageProps) {
+  const { slug } = await params;
+  return <RentalDetailClient slug={slug} />;
 }
